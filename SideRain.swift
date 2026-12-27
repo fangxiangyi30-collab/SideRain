@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import UIKit
+import WidgetKit
 
 @main struct SideRain: App {
     var body: some Scene { WindowGroup { Home() } }
@@ -47,6 +48,19 @@ enum Page: Identifiable {
     @Published var items: [Record] = []
     @Published var error: String?
     @Published var notice = ""
+    @Published var widgetOK = false
+    @Published var pin = UserDefaults.standard.string(forKey:"widgetPin") ?? ""
+    func syncWidget() {
+        let state = Shared(items, preference:pin)
+        if !state.pinned { pin = "" }
+        UserDefaults.standard.set(pin,forKey:"widgetPin")
+        guard let url = Shared.location else { widgetOK = false; return }
+        do {
+            try JSONEncoder().encode(state).write(to:url,options:.atomic)
+            widgetOK = true
+            WidgetCenter.shared.reloadTimelines(ofKind:"RainDue")
+        } catch { widgetOK = false }
+    }
     @Published var page: Page?
     let file = URL.documentsDirectory.appendingPathComponent("records.json")
     var locked = false
@@ -63,6 +77,7 @@ enum Page: Identifiable {
         do {
             try JSONEncoder().encode(values).write(to: file, options: .atomic)
             items = values
+            syncWidget()
             page = nil
             schedule(request: true)
         } catch { self.error = "保存失败，请检查可用空间后重试。" }
@@ -132,7 +147,8 @@ struct Home: View {
                         ForEach(db.active) { item in
                             Button { db.page = .detail(item) } label: {
                                 HStack(spacing: 16) {
-                                    Image(systemName: item.level(now) == 0 ? "exclamationmark.circle" : item.name == "SideRain" ? "drop" : "app").frame(width: 24)
+                                    Badge(record:item)
+                                    if item.level(now) == 0 { Image(systemName:"exclamationmark.circle").foregroundStyle(.red) }
                                     VStack(alignment: .leading, spacing: 9) {
                                         Text(item.name).font(.body.weight(.medium))
                                         item.bar(now,height: 5)
@@ -154,6 +170,15 @@ struct Home: View {
             }
             .navigationTitle("SideRain").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement:.topBarLeading) {
+                    Menu {
+                        Picker("桌面小组件",selection:Binding(get:{db.pin},set:{ db.pin = $0; db.syncWidget() })) {
+                            Text("最早到期").tag("")
+                            ForEach(db.active) { r in Text(r.name).tag(r.id.uuidString) }
+                        }.pickerStyle(.inline)
+                        if !db.widgetOK { Text("当前签名未启用小组件共享，请检查 App Groups。") }
+                    } label: { Label("桌面小组件",systemImage:"square.grid.2x2") }
+                }
                 ToolbarItem(placement:.topBarTrailing) {
                     Button("添加",systemImage:"plus") { db.page = .edit(nil) }
                 }
@@ -170,7 +195,7 @@ struct Home: View {
                 }
             }
         }
-        .onAppear { db.schedule() }
+        .onAppear { db.schedule(); if !db.locked { db.syncWidget() } }
         .onChange(of: phase) { _, p in if p == .active { db.schedule() } }
         .sheet(item:$db.page) { page in
             Panel(page:page, db:db).id(page.id)

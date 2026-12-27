@@ -5,6 +5,7 @@ struct Panel: View {
     @ObservedObject var db: Ledger
     @State private var chosen = Set<UUID>()
     @State private var name = ""
+    @State private var icon: Data?
     @State private var date = Date()
     @State private var end = Date().addingTimeInterval(604800)
     @State private var custom = false
@@ -27,7 +28,7 @@ struct Panel: View {
                     TimelineView(.periodic(from:.now,by:30)) { tick in
                         ScrollView {
                             VStack(alignment:.leading,spacing:18) {
-                                Text(item.left(tick.date)).font(.title.bold())
+                                HStack { Badge(record:item); Text(item.left(tick.date)).font(.title.bold()) }
                                 item.bar(tick.date,height:9)
                                 LabeledContent("预计到期",value:item.end.formatted())
                                 LabeledContent("上次签名",value:item.start.formatted())
@@ -43,6 +44,7 @@ struct Panel: View {
                 case .edit(let original):
                     Form {
                         TextField("应用名称",text:$name)
+                        IconPicker(icon:$icon,warning:$warning)
                         if original == nil { Button("填入 SideRain") { name = "SideRain" } }
                         DatePicker("上次签名",selection:$date,in: ...Date())
                         Toggle("指定到期时间",isOn:$custom)
@@ -52,6 +54,7 @@ struct Panel: View {
                     .onAppear {
                         if let r = original {
                             name = r.name; date = r.start; end = r.end
+                            icon = r.icon
                             custom = r.end.timeIntervalSince(r.start) != 604800
                         }
                     }.toolbar { ToolbarItem(placement:.confirmationAction) {
@@ -64,7 +67,8 @@ struct Panel: View {
                             var all = db.items
                             if let r = original, let i = all.firstIndex(where:{$0.id == r.id}) {
                                 all[i].name = text; all[i].start = date; all[i].end = expiry
-                            } else { all.append(Record(name:text,start:date,end:expiry)) }
+                                all[i].icon = icon
+                            } else { all.append(Record(name:text,start:date,end:expiry,icon:icon)) }
                             db.save(all)
                         }
                     }}
@@ -76,6 +80,7 @@ struct Panel: View {
                                     if !chosen.insert(r.id).inserted { chosen.remove(r.id) }
                                 } label: {
                                     HStack {
+                                        Badge(record:r)
                                         Text(r.name).foregroundStyle(Color.primary)
                                         Spacer()
                                         Image(systemName:chosen.contains(r.id) ? "checkmark.circle.fill" : "circle")

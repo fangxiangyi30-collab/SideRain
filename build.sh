@@ -8,7 +8,8 @@ out=$(mktemp -d)
 app="$out/Payload/SideRain.app"
 mkdir -p "$app"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
-xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O Model.swift SideRain.swift Panel.swift -o "$app/SideRain"
+xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O Model.swift SideRain.swift Panel.swift Icons.swift -o "$app/SideRain"
+sips -z 160 160 AppIcon.png --out "$app/RainBadge.png"
 cp Info.plist "$app/"
 
 # Let the iOS asset compiler generate device icons and their plist entries.
@@ -35,6 +36,34 @@ plutil -lint "$app/Info.plist"
 if [[ ! -f "$app/AppIcon60x60@3x.png" ]]; then
     sips -z 180 180 "$icons/Icon1024.png" --out "$app/AppIcon60x60@3x.png"
 fi
+ext="$app/PlugIns/RainWidget.appex"
+mkdir -p "$ext"
+xcrun --sdk iphoneos swiftc -swift-version 5 -application-extension -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" -O Model.swift RainWidget.swift -o "$ext/RainWidget"
+cat > "$ext/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.siderain.personal.widget</string>
+<key>CFBundleDisplayName</key><string>SideRain</string>
+<key>CFBundleName</key><string>RainWidget</string>
+<key>CFBundleExecutable</key><string>RainWidget</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundlePackageType</key><string>XPC!</string>
+<key>MinimumOSVersion</key><string>17.0</string>
+<key>NSExtension</key><dict>
+<key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+</dict></dict></plist>
+EOF
+cat > "$out/shared.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>com.apple.security.application-groups</key><array><string>group.app.siderain.personal</string></array>
+</dict></plist>
+EOF
+plutil -lint "$ext/Info.plist"
+for target in "$ext" "$app"; do
+    codesign --force --sign - --entitlements "$out/shared.plist" --generate-entitlement-der "$target"
+done
 (cd "$out" && /usr/bin/zip -qr SideRain.ipa Payload)
 cp "$out/SideRain.ipa" build/SideRain.ipa
 unzip -t build/SideRain.ipa
@@ -43,6 +72,10 @@ unzip -t build/SideRain.ipa
 unzip -q build/SideRain.ipa -d "$out/check"
 bundle="$out/check/Payload/SideRain.app"
 test -s "$bundle/Assets.car"
+test -s "$bundle/PlugIns/RainWidget.appex/RainWidget"
+for target in "$bundle" "$bundle/PlugIns/RainWidget.appex"; do
+    codesign -d --entitlements - "$target" | grep -q group.app.siderain.personal
+done
 readkey() {
     /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:$1" "$bundle/Info.plist"
 }

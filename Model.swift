@@ -7,6 +7,7 @@ struct Record: Identifiable, Codable, Equatable {
     var end: Date
     var removed: Date?
     var previous: [Date] = []
+    var icon: Data?
     var first: Date { previous.first ?? start }
     func remaining(_ date: Date) -> Double { end.timeIntervalSince(date) }
     func fraction(_ date: Date) -> Double {
@@ -26,4 +27,20 @@ struct Record: Identifiable, Codable, Equatable {
         end = time.addingTimeInterval(end.timeIntervalSince(start))
         start = time
     }
+}
+
+struct Shared: Codable {
+    let item: Record?
+    let pinned: Bool
+    init(_ records: [Record], preference: String) {
+        let active = records.filter { $0.removed == nil }
+        let choice = active.first { $0.id.uuidString == preference }
+        item = choice ?? active.min { $0.end < $1.end }
+        pinned = choice != nil
+    }
+    #if os(iOS)
+    static var location: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.app.siderain.personal")?.appendingPathComponent("widget.json")
+    }
+    #endif
 }
