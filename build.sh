@@ -31,6 +31,10 @@ xcrun --sdk iphoneos actool "$assets" --compile "$app" \
   --warnings --notices --output-format human-readable-text
 /usr/libexec/PlistBuddy -c "Merge $out/icons.plist" "$app/Info.plist"
 plutil -lint "$app/Info.plist"
+# Include a standalone 3x PNG too for tools reading the uncompiled icon files.
+if [[ ! -f "$app/AppIcon60x60@3x.png" ]]; then
+    sips -z 180 180 "$icons/Icon1024.png" --out "$app/AppIcon60x60@3x.png"
+fi
 (cd "$out" && /usr/bin/zip -qr SideRain.ipa Payload)
 cp "$out/SideRain.ipa" build/SideRain.ipa
 unzip -t build/SideRain.ipa
@@ -48,7 +52,15 @@ test -n "$icon"
 for scale in 2 3; do
     file="$bundle/$icon@${scale}x.png"
     test -s "$file"
-    test "$(sips -g pixelWidth "$file" | awk '/pixelWidth:/ {print $2}')" = "$((60 * scale))"
-    test "$(sips -g pixelHeight "$file" | awk '/pixelHeight:/ {print $2}')" = "$((60 * scale))"
+    # Optimized iPhone PNGs can include a CgBI chunk before IHDR.
+    python3 - "$file" "$scale" <<'PY'
+import pathlib, struct, sys
+data = pathlib.Path(sys.argv[1]).read_bytes()
+size = int(sys.argv[2]) * 60
+assert data.startswith(b"\x89PNG\r\n\x1a\n")
+wh = struct.unpack_from(">II", data, data.index(b"IHDR")+4)
+print(sys.argv[1], wh)
+assert wh == (size, size)
+PY
 done
 echo "IPA verified: AppIcon, Assets.car, 120x120 and 180x180 icons"
